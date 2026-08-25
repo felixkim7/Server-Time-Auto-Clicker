@@ -25,6 +25,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
+import truststore
+
+# Must run before httpx (or anything else) creates an SSL context. Some real
+# servers - observed on a university SAP login endpoint - send an incomplete
+# certificate chain (missing intermediate CA) that Python's bundled certifi
+# store then rejects with SSLCertVerificationError, even though the OS's own
+# trust store (what browsers use) verifies it fine. This delegates TLS
+# verification to that OS trust store instead of Python's bundled one.
+truststore.inject_into_ssl()
+
 import httpx
 from bs4 import BeautifulSoup
 
@@ -502,7 +512,7 @@ async def _check_date_header(url: str) -> bool:
     async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
         try:
             resp = await client.head(url)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, OSError):
             return False
         return _parse_date_header(resp.headers) is not None
 
@@ -583,3 +593,6 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         print("\nInterrupted.")
+    except Exception as exc:
+        print(f"\nError: {exc}")
+        input("Press Enter to close...")
